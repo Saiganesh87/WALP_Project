@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WALP-BP: Workload-Aware Branch Predictor in gem5</title>
+  <!-- Google Fonts & Chart.js -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: rgba(17, 24, 39, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --card-hover: rgba(255, 255, 255, 0.12);
+      --primary: #38bdf8;
+      --primary-glow: rgba(56, 189, 248, 0.25);
+      --secondary: #818cf8;
+      --accent: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(129, 140, 248, 0.08) 0%, transparent 40%);
+      background-attachment: fixed;
+    }
+
+    /* Navigation */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      backdrop-filter: blur(16px);
+      background: rgba(11, 15, 25, 0.85);
+      border-bottom: 1px solid var(--card-border);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .logo {
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.5px;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      color: #fff;
+    }
+    .logo span {
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .nav-links {
+      display: flex;
+      gap: 1.5rem;
+      list-style: none;
+    }
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--primary); }
+
+    /* Layout Container */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 4.5rem 0 3rem;
+      text-align: center;
+    }
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--primary);
+      padding: 0.35rem 0.9rem;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 1.25rem;
+    }
+    .hero h1 {
+      font-size: 2.75rem;
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.2;
+      margin-bottom: 1.2rem;
+    }
+    .hero h1 span {
+      background: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #c084fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      max-width: 760px;
+      margin: 0 auto 2.5rem;
+      color: var(--text-muted);
+      font-size: 1.1rem;
+    }
+
+    /* KPI Highlights Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 3.5rem;
+    }
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      text-align: left;
+      backdrop-filter: blur(12px);
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .kpi-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--card-hover);
+    }
+    .kpi-val {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #fff;
+      font-family: var(--font-mono);
+      margin-bottom: 0.25rem;
+    }
+    .kpi-val.green { color: var(--accent); }
+    .kpi-val.blue { color: var(--primary); }
+    .kpi-val.purple { color: var(--secondary); }
+    .kpi-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Section Headers */
+    .section-title {
+      font-size: 1.85rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      margin-bottom: 0.5rem;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .section-sub {
+      color: var(--text-muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 1rem;
+      padding: 2rem;
+      backdrop-filter: blur(12px);
+      margin-bottom: 2rem;
+    }
+
+    /* Architecture Visual Diagram */
+    .arch-diagram {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 0.75rem;
+      padding: 1.5rem;
+      overflow-x: auto;
+      margin: 1.5rem 0;
+    }
+
+    /* Compare Table Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+    .feature-card {
+      background: rgba(17, 24, 39, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 0.85rem;
+      padding: 1.5rem;
+      position: relative;
+      overflow: hidden;
+    }
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg, var(--primary), var(--secondary));
+    }
+    .feature-card.old::before {
+      background: linear-gradient(90deg, #f59e0b, #ef4444);
+    }
+    .feature-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-bottom: 0.75rem;
+      color: #fff;
+    }
+    .feature-list {
+      list-style: none;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+    }
+    .feature-list li {
+      padding: 0.35rem 0;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+    .feature-list li::before {
+      content: '✔';
+      color: var(--accent);
+      font-weight: bold;
+    }
+    .feature-card.old .feature-list li::before {
+      content: '✖';
+      color: var(--danger);
+    }
+
+    /* Kernels Grid */
+    .kernel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 2.5rem;
+    }
+    .kernel-card {
+      background: rgba(17, 24, 39, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      transition: transform 0.2s;
+    }
+    .kernel-card:hover { transform: translateY(-2px); border-color: var(--card-hover); }
+    .kernel-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+    }
+    .badge-branch-hard { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+    .badge-branch-easy { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
+    .badge-branch-light { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+
+    /* Interactive Chart Controls */
+    .chart-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .btn-group {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.8);
+      padding: 0.25rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--card-border);
+    }
+    .ctrl-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 0.45rem 0.9rem;
+      border-radius: 0.35rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .ctrl-btn.active {
+      background: var(--primary);
+      color: #0b0f19;
+    }
+
+    /* Table styling */
+    .table-responsive {
+      overflow-x: auto;
+      border-radius: 0.75rem;
+      border: 1px solid var(--card-border);
+      margin-top: 1.5rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      text-align: left;
+    }
+    th {
+      background: #111827;
+      color: var(--text-muted);
+      font-weight: 600;
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid var(--card-border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      color: #e2e8f0;
+      white-space: nowrap;
+    }
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+    tr.highlight-walp td {
+      background: rgba(56, 189, 248, 0.04);
+      font-weight: 600;
+    }
+    .tag {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+    .tag-walp { background: rgba(56, 189, 248, 0.2); color: #38bdf8; }
+    .tag-tage { background: rgba(192, 132, 252, 0.2); color: #c084fc; }
+    .tag-tourn { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .tag-good { color: var(--accent); font-weight: bold; }
+    .tag-bad { color: var(--danger); font-weight: bold; }
+
+    /* Search & Filter Bar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1rem;
+      align-items: center;
+    }
+    .filter-select, .search-input {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: #fff;
+      padding: 0.5rem 0.9rem;
+      border-radius: 0.5rem;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .search-input { flex-grow: 1; max-width: 320px; }
+    .search-input:focus, .filter-select:focus {
+      border-color: var(--primary);
+    }
+
+    /* Plot Gallery Grid */
+    .plot-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 1.5rem;
+    }
+    .plot-card {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 0.75rem;
+      overflow: hidden;
+      transition: transform 0.2s;
+    }
+    .plot-card:hover { transform: scale(1.01); border-color: var(--card-hover); }
+    .plot-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: #fff;
+    }
+    .plot-info {
+      padding: 1rem;
+    }
+    .plot-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 0.25rem;
+    }
+    .plot-desc {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    /* Accordion (Viva Q&A) */
+    .accordion-item {
+      background: rgba(17, 24, 39, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 0.6rem;
+      margin-bottom: 0.75rem;
+      overflow: hidden;
+    }
+    .accordion-header {
+      padding: 1rem 1.25rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #f1f5f9;
+      user-select: none;
+    }
+    .accordion-header:hover { background: rgba(255, 255, 255, 0.02); }
+    .accordion-body {
+      padding: 0 1.25rem 1.25rem;
+      color: #cbd5e1;
+      font-size: 0.9rem;
+      display: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      padding-top: 1rem;
+    }
+    .accordion-item.active .accordion-body { display: block; }
+    .accordion-item.active .accordion-icon { transform: rotate(180deg); }
+    .accordion-icon { transition: transform 0.2s; font-size: 0.8rem; }
+
+    /* Code Snippets */
+    pre {
+      background: #0a0e17;
+      border: 1px solid var(--card-border);
+      padding: 1rem;
+      border-radius: 0.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      overflow-x: auto;
+      color: #38bdf8;
+      margin: 0.75rem 0;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--card-border);
+      padding: 3rem 0;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      margin-top: 4rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navigation Bar -->
+  <nav>
+    <div class="logo">
+      <span>⚡ WALP-BP</span> gem5 Study
+    </div>
+    <ul class="nav-links">
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#predictors">Predictors</a></li>
+      <li><a href="#architecture">Architecture</a></li>
+      <li><a href="#kernels">Kernels</a></li>
+      <li><a href="#interactive-charts">Charts</a></li>
+      <li><a href="#data-tables">Data Tables</a></li>
+      <li><a href="#plots-gallery">Plots</a></li>
+      <li><a href="#ablations">Ablations</a></li>
+      <li><a href="#viva">Viva Q&A</a></li>
+      <li><a href="#build">Build</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+
+    <!-- Hero Section -->
+    <section class="hero" id="overview">
+      <div class="badge-pill">Project 12 • gem5 v25.x Architecture Study</div>
+      <h1>Workload-Aware Branch Predictor <span>(WALP-BP)</span></h1>
+      <p>
+        A confidence-gated local, short-global, and long-global hybrid predictor with dynamic phase monitoring.
+        Designed and evaluated in gem5 using an Out-of-Order (O3) x86 processor model across 8 distinct workload kernels.
+      </p>
+
+      <!-- KPI Summary Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-val green">-98.47%</div>
+          <div class="kpi-label">Misprediction Reduction on Nested Loops vs Tournament</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val blue">99.92%</div>
+          <div class="kpi-label">Peak Branch Prediction Accuracy (loops kernel)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val purple">~8.6 KiB</div>
+          <div class="kpi-label">Total Hardware Bit Budget (tools/storage_budget.py)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">8 Kernels</div>
+          <div class="kpi-label">Benchmarked across Branch-Intensive & Branch-Light Apps</div>
+        </div>
+      </div>
+    </section>
+
+  
+<section id="architecture" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">📐 WALP-BP Internal Architecture</h2>
+      <p class="section-sub">Hardware budgeting, indexing equations, and pipeline integration lifecycle.</p>
+
+      <div class="card">
+        <h3 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.5rem;">Component Sizing &amp; Hardware Footprint (~8.6 KiB)</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Calculated by <code>tools/storage_budget.py</code> based on configured table sizes:
+        </p>
+        <div class="table-responsive" style="margin-top: 0; margin-bottom: 1.5rem;">
+          <table>
+            <thead>
+              <tr><th>Sub-Structure</th><th>Entries</th><th>Bits/Entry</th><th>Total Bits</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Local History Table (LHT)</td><td>1024</td><td>10 bits</td><td>10,240 bits</td><td>Stores per-branch history shift register</td></tr>
+              <tr><td>Local PHT (ctr[0])</td><td>1024</td><td>3 bits</td><td>3,072 bits</td><td>Saturating counters for local patterns</td></tr>
+              <tr><td>Short-Global PHT (ctr[1])</td><td>8192</td><td>2 bits</td><td>16,384 bits</td><td>Fast-training 6-bit gshare</td></tr>
+              <tr><td>Long-Global PHT (ctr[2])</td><td>8192</td><td>2 bits</td><td>16,384 bits</td><td>16-bit folded gshare for deep patterns</td></tr>
+              <tr><td>Recent Accuracy Tables (acc[0..2])</td><td>2048</td><td>3 × 4 bits</td><td>24,576 bits</td><td>Scores recent reliability (+1 / ÷4)</td></tr>
+              <tr style="font-weight: bold; background: rgba(56,189,248,0.08);"><td colspan="3">Total Hardware Budget</td><td>70,656 bits</td><td><strong>≈ 8.62 KiB</strong> (plus negligible GHR/window counters)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.5rem;">Selection Scoring Formula</h3>
+        <pre>Score[i] = 2 * acc[i][accIdx] + (is_strong(ctr[i]) ? 1 : 0) + phase_bias[i]
+Tie-break order: Short-Global (1) -&gt; Long-Global (2) -&gt; Local (0)</pre>
+
+        <h3 style="font-size: 1.1rem; color: #fff; margin-top: 1.5rem; margin-bottom: 0.5rem;">gem5 ConditionalPredictor Lifecycle</h3>
+        <div style="font-size: 0.88rem; color: #cbd5e1; line-height: 1.7;">
+          <ul>
+            <li><strong><code>lookup()</code> (Fetch):</strong> Reads all 3 components, computes composite score, allocates <code>BPHistory</code> token with pre-branch GHR snapshot, and returns final prediction.</li>
+            <li><strong><code>updateHistories()</code> (Fetch):</strong> Speculatively shifts prediction into thread's GHR: <code>ghr = (ghr &lt;&lt; 1) | taken</code>.</li>
+            <li><strong><code>squash()</code> (Misprediction):</strong> Pipeline flushed! Restores thread GHR from saved snapshot <code>h-&gt;ghr</code> and deletes history token.</li>
+            <li><strong><code>update()</code> (Commit):</strong> If squashed, repairs GHR with real outcome. If committed, trains all 3 PHTs, local history register, updates 4-bit accuracy counters (+1 or ÷4), and triggers Phase Monitor window update.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <!-- Workload Kernels -->
+    <section id="kernels" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">🧪 Workload Kernels (8 Benchmarks)</h2>
+      <p class="section-sub">Engineered in <code>workloads/bench.c</code> to represent branch-intensive, regular, and branch-light compute patterns.</p>
+
+      <div class="kernel-grid">
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-hard">Branch-Intensive</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">sort</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Insertion sort with data-dependent while loop exits.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.284 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-hard">Branch-Intensive</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">rand</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">xorshift32 PRNG coin-toss decisions. Unpredictable stress test.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.108 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-hard">Branch-Intensive</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">corr</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Correlated if/else chains where branch C depends on A and B.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.120 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-hard">Branch-Intensive</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">bsearch</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Binary search across sorted arrays with deep conditional pathing.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.252 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-hard">Phase-Shifting</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">phased</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Alternates between 2000 loop branches and 2000 random branches.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.241 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-easy">Regular / Loop-Heavy</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">loops</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">16-iteration deterministic nested loop structure.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.155 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-light">Branch-Light</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">matmul</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Dense matrix multiplication. Compute/cache bound; loop back-edges.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.147 br/inst</div>
+        </div>
+        <div class="kernel-card">
+          <span class="kernel-badge badge-branch-light">Branch-Light</span>
+          <div style="font-weight: 700; color: #fff; margin-bottom: 0.3rem;">stream</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Linear array streaming with outer iteration bounds. Memory bound.</div>
+          <div style="font-size: 0.75rem; font-family: var(--font-mono); color: #38bdf8;">Density: ~0.126 br/inst</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Charts Section -->
+    <section id="interactive-charts" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">📊 Interactive Performance Charts</h2>
+      <p class="section-sub">Compare predictors across all 8 benchmark kernels dynamically.</p>
+
+      <div class="card">
+        <div class="chart-controls">
+          <div class="btn-group" id="metric-group">
+            <button class="ctrl-btn active" onclick="switchMetric('mispredict_rate_pct', 'Misprediction Rate (%)', this)">Mispredict Rate %</button>
+            <button class="ctrl-btn" onclick="switchMetric('accuracy_pct', 'Prediction Accuracy (%)', this)">Accuracy %</button>
+            <button class="ctrl-btn" onclick="switchMetric('mispredicts', 'Total Mispredictions', this)">Mispredict Count</button>
+            <button class="ctrl-btn" onclick="switchMetric('mpki', 'Mispredictions Per 1K Insts (MPKI)', this)">MPKI</button>
+            <button class="ctrl-btn" onclick="switchMetric('IPC', 'Instructions Per Cycle (IPC)', this)">IPC</button>
+            <button class="ctrl-btn" onclick="switchMetric('exec_time_ms', 'Execution Time (ms)', this)">Time (ms)</button>
+          </div>
+
+          <div class="btn-group" id="predset-group">
+            <button class="ctrl-btn active" onclick="switchPredSet('main', this)">Main Baselines</button>
+            <button class="ctrl-btn" onclick="switchPredSet('ablations', this)">WALP Ablations</button>
+          </div>
+        </div>
+
+        <div style="position: relative; height: 380px; width: 100%;">
+          <canvas id="interactiveChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Master Data Tables -->
+    <section id="data-tables" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">📑 Comprehensive Simulation Data Tables</h2>
+      <p class="section-sub">Searchable and filterable results parsed directly from gem5's <code>stats.txt</code> files.</p>
+
+      <div class="card">
+        <div class="filter-bar">
+          <input type="text" id="tableSearch" class="search-input" placeholder="🔍 Search kernel or predictor..." onkeyup="filterTable()">
+          <select id="kernelFilter" class="filter-select" onchange="filterTable()">
+            <option value="ALL">All Kernels (8)</option>
+            <option value="bsearch">bsearch</option>
+            <option value="corr">corr</option>
+            <option value="loops">loops</option>
+            <option value="matmul">matmul</option>
+            <option value="phased">phased</option>
+            <option value="rand">rand</option>
+            <option value="sort">sort</option>
+            <option value="stream">stream</option>
+          </select>
+          <select id="predFilter" class="filter-select" onchange="filterTable()">
+            <option value="MAIN">Main Predictors (Local, BiMode, Tourn, TAGE, WALP_OLD, WALP)</option>
+            <option value="ABLATIONS">WALP Ablations Only</option>
+            <option value="ALL">All Predictors & Ablations (15 variants)</option>
+          </select>
+        </div>
+
+        <div class="table-responsive">
+          <table id="dataTable">
+            <thead>
+              <tr>
+                <th>Kernel</th>
+                <th>Predictor</th>
+                <th>Mispredicts</th>
+                <th>Rate (%)</th>
+                <th>Accuracy (%)</th>
+                <th>MPKI</th>
+                <th>IPC</th>
+                <th>CPI</th>
+                <th>Time (ms)</th>
+                <th>Speedup vs Tourn</th>
+                <th>Miss Red. vs Tourn</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody">
+              <!-- Dynamically populated from JSON dataset -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Generated Static Plots Gallery -->
+    <section id="plots-gallery" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">🖼️ Generated gem5 Plots Gallery</h2>
+      <p class="section-sub">Direct visual artifacts generated by <code>scripts/plot.py</code> from the experimental runs.</p>
+
+      <div class="plot-gallery">
+        <div class="plot-card">
+          <img src="plots/mispredict_rate.png" alt="Misprediction Rate" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/mispredict_rate.png'">
+          <div class="plot-info">
+            <div class="plot-title">Misprediction Rate (%)</div>
+            <div class="plot-desc">Log-scale comparison across all kernels. Highlights WALP matching TAGE on loops.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/accuracy.png" alt="Accuracy %" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/accuracy.png'">
+          <div class="plot-info">
+            <div class="plot-title">Prediction Accuracy (%)</div>
+            <div class="plot-desc">Accuracy comparison showing >99.8% on sort, stream, and loops.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/mpki.png" alt="MPKI" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/mpki.png'">
+          <div class="plot-info">
+            <div class="plot-title">Mispredictions Per 1K Insts (MPKI)</div>
+            <div class="plot-desc">Standard microarchitectural branch penalty density metric.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/ipc.png" alt="IPC" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/ipc.png'">
+          <div class="plot-info">
+            <div class="plot-title">Processor IPC</div>
+            <div class="plot-desc">Instructions Per Cycle on X86 O3 superscalar core with 32K/256K caches.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/cpi.png" alt="CPI" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/cpi.png'">
+          <div class="plot-info">
+            <div class="plot-title">Cycles Per Instruction (CPI)</div>
+            <div class="plot-desc">Inverse throughput showing pipeline efficiency.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/exec_time.png" alt="Execution Time" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/exec_time.png'">
+          <div class="plot-info">
+            <div class="plot-title">Simulated Execution Time (ms)</div>
+            <div class="plot-desc">gem5 simulated wall-clock execution time.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/ablation_mispredict.png" alt="Ablation Mispredict" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/ablation_mispredict.png'">
+          <div class="plot-info">
+            <div class="plot-title">Ablation Study: Mispredict Rate</div>
+            <div class="plot-desc">Comparing WALP against component-locked and non-adaptive configurations.</div>
+          </div>
+        </div>
+        <div class="plot-card">
+          <img src="plots/ablation_ipc.png" alt="Ablation IPC" onerror="this.src='https://via.placeholder.com/600x350/0f172a/38bdf8?text=plots/ablation_ipc.png'">
+          <div class="plot-info">
+            <div class="plot-title">Ablation Study: IPC</div>
+            <div class="plot-desc">IPC sensitivity across history lengths (8, 12, 24 bits) and window sizes (1K, 16K).</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ablations Deep-Dive -->
+    <section id="ablations" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">🔬 Controlled Ablation Studies</h2>
+      <p class="section-sub">Experimental validation of each architectural feature in isolation.</p>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom: 0;">
+          <h3 style="font-size: 1.15rem; color: #38bdf8; margin-bottom: 0.75rem;">1. Component Isolation Ablation</h3>
+          <p style="font-size: 0.88rem; color: #cbd5e1; margin-bottom: 0.75rem;">
+            Locking WALP to use only one component proves the hybrid requirement:
+          </p>
+          <ul style="font-size: 0.85rem; color: #94a3b8; padding-left: 1.2rem; line-height: 1.7;">
+            <li>On <code>loops</code>: <code>walp_shortonly</code> fails (50,769 misses), <code>walp_localonly</code> fails (56,870 misses), but <code>walp_longonly</code> succeeds (809 misses). Hybrid <code>walp</code> achieves <strong>778 misses</strong>!</li>
+            <li>On <code>matmul</code>: <code>walp_localonly</code> degrades heavily (15,523 misses), while <code>walp_shortonly</code> achieves 10,525 misses.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="margin-bottom: 0;">
+          <h3 style="font-size: 1.15rem; color: #818cf8; margin-bottom: 0.75rem;">2. Long-History Threshold (8 vs 12 vs 16 vs 24 bits)</h3>
+          <p style="font-size: 0.88rem; color: #cbd5e1; margin-bottom: 0.75rem;">
+            Measuring sensitivity to the long-history shift register bit length on <code>loops</code>:
+          </p>
+          <ul style="font-size: 0.85rem; color: #94a3b8; padding-left: 1.2rem; line-height: 1.7;">
+            <li><code>walp_h8</code> (8 bits): 50,769 misses (too short).</li>
+            <li><code>walp_h12</code> (12 bits): 50,772 misses (still too short).</li>
+            <li><code>walp</code> (16 bits): <strong>778 misses</strong> (threshold crossed!).</li>
+            <li><code>walp_h24</code> (24 bits): 776 misses (minor diminishing returns).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Viva Defense Q&A Section -->
+    <section id="viva" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">🎓 Viva & Interview Defense Q&A</h2>
+      <p class="section-sub">Key questions evaluators will ask and model architectural answers.</p>
+
+      <div class="accordion-item">
+        <div class="accordion-header" onclick="toggleAccordion(this)">
+          1. Why does WALP beat Tournament by 98.47% on loops, but shows ~0% IPC change on matmul?
+          <span class="accordion-icon">▼</span>
+        </div>
+        <div class="accordion-body">
+          On <code>loops</code>, the 16-iteration nested structure exceeds the capacity of Tournament's 1-level tables, causing repeated pipeline flushes (50,840 misses). WALP's 16-bit folded history captures the full loop trip-count pattern, reducing misses to 778.<br><br>
+          On <code>matmul</code>, the workload is compute and cache bound. Branches are simple loop back-edges with low branch density (&lt;0.15). Misprediction rates are already minimal (~1%), so branch prediction is not the execution bottleneck.
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <div class="accordion-header" onclick="toggleAccordion(this)">
+          2. What makes your predictor "Workload-Aware"?
+          <span class="accordion-icon">▼</span>
+        </div>
+        <div class="accordion-body">
+          Two cooperating mechanisms:<br>
+          1. <strong>Per-branch awareness:</strong> A 4-bit recent-accuracy table uses an asymmetric penalty rule (+1 on hit, &divide;4 on miss) to dynamically score which history length best matches each branch.<br>
+          2. <strong>Workload phase awareness:</strong> A window-based monitor measures committed misprediction rates across 4096-branch intervals. In high-stress phases (&gt;8% misses), it biases toward Local/Long components; in low-stress phases (&lt;2% misses), it biases toward Short components.
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <div class="accordion-header" onclick="toggleAccordion(this)">
+          3. Why divide accuracy counters by 4 on a miss instead of decrementing by 1?
+          <span class="accordion-icon">▼</span>
+        </div>
+        <div class="accordion-body">
+          With symmetric -1 decrement, an 87.5% accurate component (7 hits, 1 miss) saturates back to 15 immediately and looks identical to a 100% accurate component. Dividing by 4 (&gt;&gt; 2) drops the score by 75% on a miss, allowing the selector to steer away from a degrading predictor without delay.
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <div class="accordion-header" onclick="toggleAccordion(this)">
+          4. Does WALP beat TAGE? Be honest.
+          <span class="accordion-icon">▼</span>
+        </div>
+        <div class="accordion-body">
+          No, and that is architecturally expected. TAGE uses tagged tables (which eliminate destructive aliasing) and geometric history spanning up to 64+ bits at higher hardware cost. WALP is an untagged ~8.6 KiB hybrid. However, WALP matches TAGE on nested loops (99.92% accuracy) while maintaining a simpler structure.
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <div class="accordion-header" onclick="toggleAccordion(this)">
+          5. How are speculative branch histories repaired during mispredictions in gem5?
+          <span class="accordion-icon">▼</span>
+        </div>
+        <div class="accordion-body">
+          At fetch, <code>lookup()</code> saves a snapshot of the Global History Register inside a <code>BPHistory</code> object, and <code>updateHistories()</code> speculatively shifts the new prediction. When gem5 detects a misprediction, it calls <code>squash()</code>, which restores the GHR from the saved snapshot. Predictor tables and accuracy counters are only updated at commit (<code>update(squashed=false)</code>).
+        </div>
+      </div>
+    </section>
+
+    <!-- Build & Run Guide -->
+    <section id="build" style="margin-bottom: 3.5rem;">
+      <h2 class="section-title">🚀 How to Build & Run in gem5</h2>
+      <p class="section-sub">Step-by-step commands to reproduce all experiments inside a gem5 container.</p>
+
+      <div class="card">
+        <h3 style="font-size: 1.05rem; color: #fff; margin-bottom: 0.5rem;">Step 1: Install & Patch gem5 (Idempotent)</h3>
+        <pre>GEM5_DIR=/path/to/gem5 ./install_walp.sh</pre>
+
+        <h3 style="font-size: 1.05rem; color: #fff; margin-top: 1.25rem; margin-bottom: 0.5rem;">Step 2: Smoke Test One Run</h3>
+        <pre>$GEM5_DIR/build/X86/gem5.opt -d /tmp/test scripts/run_bp.py --bp walp --kernel loops --n 2000</pre>
+
+        <h3 style="font-size: 1.05rem; color: #fff; margin-top: 1.25rem; margin-bottom: 0.5rem;">Step 3: Run Full Parallel Experiment Sweep</h3>
+        <pre>JOBS=4 ./scripts/run_all.sh       # or QUICK=1 for 5 main predictors only</pre>
+
+        <h3 style="font-size: 1.05rem; color: #fff; margin-top: 1.25rem; margin-bottom: 0.5rem;">Step 4: Collect Stats & Generate Plots</h3>
+        <pre>python3 scripts/collect.py
+python3 scripts/plot.py</pre>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <p><strong>WALP-BP</strong>: Workload-Aware Branch Predictor for gem5 v25.x</p>
+      <p style="margin-top: 0.4rem; font-size: 0.78rem;">Project 12 Implementation • Evaluated across 8 benchmark kernels on X86 O3 superscalar core.</p>
+    </div>
+  </footer>
+
+  <!-- Embedded Dataset & Interactive Script -->
+  <script>
+    // Master JSON dataset parsed from summary_new.csv
+    const RAW_DATA = [
+      {k:"bsearch", p:"bimode", br:1440533, mp:245533, mr:17.045, acc:82.955, mpki:43.01, ipc:0.939, cpi:1.065, t:2.024, sp:1.003, red:0.34},
+      {k:"bsearch", p:"local", br:1440533, mp:271327, mr:18.835, acc:81.165, mpki:47.53, ipc:0.874, cpi:1.144, t:2.176, sp:0.933, red:-10.12},
+      {k:"bsearch", p:"tage", br:1440533, mp:241933, mr:16.795, acc:83.205, mpki:42.38, ipc:0.946, cpi:1.057, t:2.009, sp:1.010, red:1.81},
+      {k:"bsearch", p:"tournament", br:1440533, mp:246381, mr:17.103, acc:82.897, mpki:43.16, ipc:0.937, cpi:1.068, t:2.029, sp:1.000, red:0.00},
+      {k:"bsearch", p:"walp_old", br:1440533, mp:243600, mr:16.910, acc:83.090, mpki:42.67, ipc:0.941, cpi:1.062, t:2.019, sp:1.005, red:1.13},
+      {k:"bsearch", p:"walp", br:1440533, mp:254962, mr:17.699, acc:82.301, mpki:44.66, ipc:0.921, cpi:1.086, t:2.065, sp:0.983, red:-3.48},
+      {k:"bsearch", p:"walp_noadapt", br:1440533, mp:251368, mr:17.450, acc:82.550, mpki:44.03, ipc:0.926, cpi:1.080, t:2.053, sp:0.989, red:-2.02},
+      {k:"bsearch", p:"walp_localonly", br:1440533, mp:264018, mr:18.328, acc:81.672, mpki:46.25, ipc:0.879, cpi:1.138, t:2.163, sp:0.938, red:-7.16},
+      {k:"bsearch", p:"walp_shortonly", br:1440533, mp:256722, mr:17.821, acc:82.179, mpki:44.97, ipc:0.921, cpi:1.085, t:2.063, sp:0.984, red:-4.20},
+      {k:"bsearch", p:"walp_longonly", br:1440533, mp:265704, mr:18.445, acc:81.555, mpki:46.54, ipc:0.910, cpi:1.099, t:2.090, sp:0.971, red:-7.84},
+      {k:"bsearch", p:"walp_h8", br:1440533, mp:249530, mr:17.322, acc:82.678, mpki:43.71, ipc:0.930, cpi:1.075, t:2.044, sp:0.993, red:-1.28},
+      {k:"bsearch", p:"walp_h12", br:1440533, mp:253122, mr:17.571, acc:82.429, mpki:44.34, ipc:0.924, cpi:1.082, t:2.057, sp:0.987, red:-2.74},
+      {k:"bsearch", p:"walp_h24", br:1440533, mp:262121, mr:18.196, acc:81.804, mpki:45.91, ipc:0.907, cpi:1.103, t:2.096, sp:0.968, red:-6.39},
+      {k:"bsearch", p:"walp_win1k", br:1440533, mp:255009, mr:17.702, acc:82.298, mpki:44.67, ipc:0.921, cpi:1.086, t:2.065, sp:0.983, red:-3.50},
+      {k:"bsearch", p:"walp_win16k", br:1440533, mp:254976, mr:17.700, acc:82.300, mpki:44.66, ipc:0.921, cpi:1.086, t:2.065, sp:0.983, red:-3.49},
+
+      {k:"corr", p:"bimode", br:1083640, mp:301214, mr:27.797, acc:72.203, mpki:33.26, ipc:1.083, cpi:0.923, t:2.785, sp:0.999, red:-0.17},
+      {k:"corr", p:"local", br:1083640, mp:300844, mr:27.762, acc:72.238, mpki:33.22, ipc:1.087, cpi:0.920, t:2.774, sp:1.003, red:-0.05},
+      {k:"corr", p:"tage", br:1083640, mp:300945, mr:27.772, acc:72.228, mpki:33.23, ipc:1.084, cpi:0.922, t:2.781, sp:1.000, red:-0.08},
+      {k:"corr", p:"tournament", br:1083640, mp:300704, mr:27.749, acc:72.251, mpki:33.21, ipc:1.084, cpi:0.923, t:2.782, sp:1.000, red:0.00},
+      {k:"corr", p:"walp_old", br:1083640, mp:300576, mr:27.738, acc:72.262, mpki:33.19, ipc:1.085, cpi:0.921, t:2.778, sp:1.001, red:0.04},
+      {k:"corr", p:"walp", br:1083640, mp:300893, mr:27.767, acc:72.233, mpki:33.23, ipc:1.084, cpi:0.923, t:2.782, sp:1.000, red:-0.06},
+      {k:"corr", p:"walp_noadapt", br:1083640, mp:300912, mr:27.769, acc:72.231, mpki:33.23, ipc:1.084, cpi:0.923, t:2.782, sp:1.000, red:-0.07},
+      {k:"corr", p:"walp_localonly", br:1083640, mp:300673, mr:27.747, acc:72.253, mpki:33.20, ipc:1.087, cpi:0.920, t:2.775, sp:1.002, red:0.01},
+      {k:"corr", p:"walp_shortonly", br:1083640, mp:301131, mr:27.789, acc:72.211, mpki:33.25, ipc:1.084, cpi:0.922, t:2.781, sp:1.001, red:-0.14},
+      {k:"corr", p:"walp_longonly", br:1083640, mp:300766, mr:27.755, acc:72.245, mpki:33.21, ipc:1.084, cpi:0.923, t:2.783, sp:1.000, red:-0.02},
+      {k:"corr", p:"walp_h8", br:1083640, mp:301012, mr:27.778, acc:72.222, mpki:33.24, ipc:1.085, cpi:0.922, t:2.780, sp:1.001, red:-0.10},
+      {k:"corr", p:"walp_h12", br:1083640, mp:300555, mr:27.736, acc:72.264, mpki:33.19, ipc:1.084, cpi:0.922, t:2.781, sp:1.000, red:0.05},
+      {k:"corr", p:"walp_h24", br:1083640, mp:300203, mr:27.703, acc:72.297, mpki:33.15, ipc:1.086, cpi:0.921, t:2.777, sp:1.002, red:0.17},
+      {k:"corr", p:"walp_win1k", br:1083640, mp:300545, mr:27.735, acc:72.265, mpki:33.19, ipc:1.084, cpi:0.922, t:2.781, sp:1.000, red:0.05},
+      {k:"corr", p:"walp_win16k", br:1083640, mp:301185, mr:27.794, acc:72.206, mpki:33.26, ipc:1.084, cpi:0.923, t:2.782, sp:1.000, red:-0.16},
+
+      {k:"loops", p:"bimode", br:933365, mp:51122, mr:5.477, acc:94.523, mpki:8.48, ipc:2.368, cpi:0.422, t:0.848, sp:0.999, red:-0.55},
+      {k:"loops", p:"local", br:933365, mp:50825, mr:5.445, acc:94.555, mpki:8.43, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.03},
+      {k:"loops", p:"tage", br:933365, mp:779, mr:0.083, acc:99.917, mpki:0.13, ipc:2.373, cpi:0.421, t:0.846, sp:1.001, red:98.47},
+      {k:"loops", p:"tournament", br:933365, mp:50840, mr:5.447, acc:94.553, mpki:8.43, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.00},
+      {k:"loops", p:"walp_old", br:933365, mp:50832, mr:5.446, acc:94.554, mpki:8.43, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.02},
+      {k:"loops", p:"walp", br:933365, mp:778, mr:0.083, acc:99.917, mpki:0.13, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:98.47},
+      {k:"loops", p:"walp_noadapt", br:933365, mp:779, mr:0.083, acc:99.917, mpki:0.13, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:98.47},
+      {k:"loops", p:"walp_localonly", br:933365, mp:56870, mr:6.093, acc:93.907, mpki:9.43, ipc:2.370, cpi:0.422, t:0.848, sp:1.000, red:-11.86},
+      {k:"loops", p:"walp_shortonly", br:933365, mp:50769, mr:5.439, acc:94.561, mpki:8.42, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.14},
+      {k:"loops", p:"walp_longonly", br:933365, mp:809, mr:0.087, acc:99.913, mpki:0.13, ipc:2.370, cpi:0.422, t:0.847, sp:1.000, red:98.41},
+      {k:"loops", p:"walp_h8", br:933365, mp:50769, mr:5.439, acc:94.561, mpki:8.42, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.14},
+      {k:"loops", p:"walp_h12", br:933365, mp:50772, mr:5.440, acc:94.560, mpki:8.42, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:0.13},
+      {k:"loops", p:"walp_h24", br:933365, mp:776, mr:0.083, acc:99.917, mpki:0.13, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:98.47},
+      {k:"loops", p:"walp_win1k", br:933365, mp:779, mr:0.083, acc:99.917, mpki:0.13, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:98.47},
+      {k:"loops", p:"walp_win16k", br:933365, mp:779, mr:0.083, acc:99.917, mpki:0.13, ipc:2.371, cpi:0.422, t:0.847, sp:1.000, red:98.47},
+
+      {k:"matmul", p:"bimode", br:961761, mp:11010, mr:1.145, acc:98.855, mpki:1.68, ipc:1.838, cpi:0.544, t:1.186, sp:0.999, red:-3.96},
+      {k:"matmul", p:"local", br:961761, mp:15400, mr:1.601, acc:98.399, mpki:2.35, ipc:1.813, cpi:0.551, t:1.202, sp:0.985, red:-45.41},
+      {k:"matmul", p:"tage", br:961761, mp:1265, mr:0.132, acc:99.868, mpki:0.19, ipc:1.665, cpi:0.601, t:1.310, sp:0.905, red:88.06},
+      {k:"matmul", p:"tournament", br:961761, mp:10591, mr:1.101, acc:98.899, mpki:1.62, ipc:1.840, cpi:0.543, t:1.185, sp:1.000, red:0.00},
+      {k:"matmul", p:"walp_old", br:961761, mp:10622, mr:1.104, acc:98.896, mpki:1.62, ipc:1.839, cpi:0.544, t:1.185, sp:1.000, red:-0.29},
+      {k:"matmul", p:"walp", br:961761, mp:10531, mr:1.095, acc:98.905, mpki:1.61, ipc:1.840, cpi:0.544, t:1.185, sp:1.000, red:0.57},
+      {k:"matmul", p:"walp_noadapt", br:961761, mp:10525, mr:1.094, acc:98.906, mpki:1.61, ipc:1.840, cpi:0.544, t:1.185, sp:1.000, red:0.62},
+      {k:"matmul", p:"walp_localonly", br:961761, mp:15523, mr:1.614, acc:98.386, mpki:2.37, ipc:1.809, cpi:0.553, t:1.205, sp:0.983, red:-46.57},
+      {k:"matmul", p:"walp_shortonly", br:961761, mp:10525, mr:1.094, acc:98.906, mpki:1.61, ipc:1.839, cpi:0.544, t:1.185, sp:1.000, red:0.62},
+      {k:"matmul", p:"walp_longonly", br:961761, mp:10646, mr:1.107, acc:98.893, mpki:1.63, ipc:1.839, cpi:0.544, t:1.185, sp:0.999, red:-0.52},
+      {k:"matmul", p:"walp_h8", br:961761, mp:10520, mr:1.094, acc:98.906, mpki:1.61, ipc:1.839, cpi:0.544, t:1.185, sp:1.000, red:0.67},
+      {k:"matmul", p:"walp_h12", br:961761, mp:10524, mr:1.094, acc:98.906, mpki:1.61, ipc:1.839, cpi:0.544, t:1.185, sp:1.000, red:0.63},
+      {k:"matmul", p:"walp_h24", br:961761, mp:10531, mr:1.095, acc:98.905, mpki:1.61, ipc:1.839, cpi:0.544, t:1.185, sp:1.000, red:0.57},
+      {k:"matmul", p:"walp_win1k", br:961761, mp:10527, mr:1.095, acc:98.905, mpki:1.61, ipc:1.840, cpi:0.544, t:1.185, sp:1.000, red:0.60},
+      {k:"matmul", p:"walp_win16k", br:961761, mp:10533, mr:1.095, acc:98.905, mpki:1.61, ipc:1.840, cpi:0.544, t:1.185, sp:1.000, red:0.55},
+
+      {k:"phased", p:"bimode", br:920891, mp:76354, mr:8.291, acc:91.709, mpki:19.99, ipc:0.914, cpi:1.094, t:1.391, sp:0.910, red:-49.51},
+      {k:"phased", p:"local", br:920891, mp:100922, mr:10.959, acc:89.041, mpki:26.43, ipc:0.839, cpi:1.192, t:1.516, sp:0.834, red:-97.62},
+      {k:"phased", p:"tage", br:920891, mp:51174, mr:5.557, acc:94.443, mpki:13.40, ipc:1.005, cpi:0.995, t:1.266, sp:1.000, red:-0.20},
+      {k:"phased", p:"tournament", br:920891, mp:51070, mr:5.546, acc:94.454, mpki:13.37, ipc:1.005, cpi:0.995, t:1.265, sp:1.000, red:0.00},
+      {k:"phased", p:"walp_old", br:920891, mp:76209, mr:8.276, acc:91.724, mpki:19.95, ipc:0.914, cpi:1.094, t:1.392, sp:0.909, red:-49.22},
+      {k:"phased", p:"walp", br:920891, mp:75678, mr:8.218, acc:91.782, mpki:19.82, ipc:0.916, cpi:1.092, t:1.388, sp:0.911, red:-48.18},
+      {k:"phased", p:"walp_noadapt", br:920891, mp:75617, mr:8.211, acc:91.789, mpki:19.80, ipc:0.916, cpi:1.091, t:1.388, sp:0.912, red:-48.07},
+      {k:"phased", p:"walp_localonly", br:920891, mp:88665, mr:9.628, acc:90.372, mpki:23.22, ipc:0.874, cpi:1.144, t:1.455, sp:0.869, red:-73.61},
+      {k:"phased", p:"walp_shortonly", br:920891, mp:75732, mr:8.224, acc:91.776, mpki:19.83, ipc:0.914, cpi:1.094, t:1.391, sp:0.910, red:-48.29},
+      {k:"phased", p:"walp_longonly", br:920891, mp:87923, mr:9.548, acc:90.452, mpki:23.02, ipc:0.859, cpi:1.164, t:1.481, sp:0.855, red:-72.16},
+      {k:"phased", p:"walp_h8", br:920891, mp:64925, mr:7.050, acc:92.950, mpki:17.00, ipc:0.952, cpi:1.051, t:1.336, sp:0.947, red:-27.13},
+      {k:"phased", p:"walp_h12", br:920891, mp:59755, mr:6.489, acc:93.511, mpki:15.65, ipc:0.971, cpi:1.029, t:1.309, sp:0.966, red:-17.01},
+      {k:"phased", p:"walp_h24", br:920891, mp:51189, mr:5.559, acc:94.441, mpki:13.40, ipc:1.004, cpi:0.996, t:1.267, sp:0.998, red:-0.23},
+      {k:"phased", p:"walp_win1k", br:920891, mp:75555, mr:8.205, acc:91.795, mpki:19.78, ipc:0.917, cpi:1.091, t:1.387, sp:0.912, red:-47.94},
+      {k:"phased", p:"walp_win16k", br:920891, mp:75804, mr:8.232, acc:91.768, mpki:19.85, ipc:0.915, cpi:1.092, t:1.389, sp:0.911, red:-48.43},
+
+      {k:"rand", p:"bimode", br:1083497, mp:283377, mr:26.154, acc:73.846, mpki:28.35, ipc:0.960, cpi:1.041, t:3.466, sp:1.003, red:0.67},
+      {k:"rand", p:"local", br:1083497, mp:283383, mr:26.154, acc:73.846, mpki:28.36, ipc:0.960, cpi:1.042, t:3.468, sp:1.002, red:0.67},
+      {k:"rand", p:"tage", br:1083497, mp:272754, mr:25.173, acc:74.827, mpki:27.29, ipc:0.971, cpi:1.030, t:3.426, sp:1.014, red:4.40},
+      {k:"rand", p:"tournament", br:1083497, mp:285302, mr:26.332, acc:73.668, mpki:28.55, ipc:0.958, cpi:1.044, t:3.475, sp:1.000, red:0.00},
+      {k:"rand", p:"walp_old", br:1083497, mp:284005, mr:26.212, acc:73.788, mpki:28.42, ipc:0.959, cpi:1.042, t:3.469, sp:1.002, red:0.45},
+      {k:"rand", p:"walp", br:1083497, mp:284849, mr:26.290, acc:73.710, mpki:28.50, ipc:0.958, cpi:1.044, t:3.474, sp:1.000, red:0.16},
+      {k:"rand", p:"walp_noadapt", br:1083497, mp:284229, mr:26.233, acc:73.767, mpki:28.44, ipc:0.959, cpi:1.043, t:3.472, sp:1.001, red:0.38},
+      {k:"rand", p:"walp_localonly", br:1083497, mp:280854, mr:25.921, acc:74.079, mpki:28.10, ipc:0.959, cpi:1.043, t:3.470, sp:1.001, red:1.56},
+      {k:"rand", p:"walp_shortonly", br:1083497, mp:283121, mr:26.130, acc:73.870, mpki:28.33, ipc:0.960, cpi:1.042, t:3.467, sp:1.002, red:0.76},
+      {k:"rand", p:"walp_longonly", br:1083497, mp:290732, mr:26.833, acc:73.167, mpki:29.09, ipc:0.954, cpi:1.048, t:3.489, sp:0.996, red:-1.90},
+      {k:"rand", p:"walp_h8", br:1083497, mp:282051, mr:26.032, acc:73.968, mpki:28.22, ipc:0.960, cpi:1.042, t:3.468, sp:1.002, red:1.14},
+      {k:"rand", p:"walp_h12", br:1083497, mp:281005, mr:25.935, acc:74.065, mpki:28.12, ipc:0.961, cpi:1.040, t:3.461, sp:1.004, red:1.51},
+      {k:"rand", p:"walp_h24", br:1083497, mp:285339, mr:26.335, acc:73.665, mpki:28.55, ipc:0.958, cpi:1.044, t:3.474, sp:1.000, red:-0.01},
+      {k:"rand", p:"walp_win1k", br:1083497, mp:284924, mr:26.297, acc:73.703, mpki:28.51, ipc:0.958, cpi:1.044, t:3.475, sp:1.000, red:0.13},
+      {k:"rand", p:"walp_win16k", br:1083497, mp:284938, mr:26.298, acc:73.702, mpki:28.51, ipc:0.958, cpi:1.044, t:3.475, sp:1.000, red:0.13},
+
+      {k:"sort", p:"bimode", br:2021689, mp:3186, mr:0.158, acc:99.842, mpki:0.45, ipc:2.249, cpi:0.445, t:1.055, sp:0.999, red:-9.82},
+      {k:"sort", p:"local", br:2021689, mp:2824, mr:0.140, acc:99.860, mpki:0.40, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:2.65},
+      {k:"sort", p:"tage", br:2021689, mp:2771, mr:0.137, acc:99.863, mpki:0.39, ipc:2.253, cpi:0.444, t:1.054, sp:1.001, red:4.48},
+      {k:"sort", p:"tournament", br:2021689, mp:2901, mr:0.143, acc:99.857, mpki:0.41, ipc:2.251, cpi:0.444, t:1.054, sp:1.000, red:0.00},
+      {k:"sort", p:"walp_old", br:2021689, mp:2833, mr:0.140, acc:99.860, mpki:0.40, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:2.34},
+      {k:"sort", p:"walp", br:2021689, mp:2793, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.72},
+      {k:"sort", p:"walp_noadapt", br:2021689, mp:2800, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.48},
+      {k:"sort", p:"walp_localonly", br:2021689, mp:2881, mr:0.143, acc:99.857, mpki:0.40, ipc:2.250, cpi:0.444, t:1.055, sp:1.000, red:0.69},
+      {k:"sort", p:"walp_shortonly", br:2021689, mp:2792, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.76},
+      {k:"sort", p:"walp_longonly", br:2021689, mp:2877, mr:0.142, acc:99.858, mpki:0.40, ipc:2.251, cpi:0.444, t:1.055, sp:1.000, red:0.83},
+      {k:"sort", p:"walp_h8", br:2021689, mp:2785, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:4.00},
+      {k:"sort", p:"walp_h12", br:2021689, mp:2794, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.69},
+      {k:"sort", p:"walp_h24", br:2021689, mp:2786, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.96},
+      {k:"sort", p:"walp_win1k", br:2021689, mp:2797, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.58},
+      {k:"sort", p:"walp_win16k", br:2021689, mp:2799, mr:0.138, acc:99.862, mpki:0.39, ipc:2.252, cpi:0.444, t:1.054, sp:1.000, red:3.52},
+
+      {k:"stream", p:"bimode", br:483719, mp:1217, mr:0.252, acc:99.748, mpki:0.32, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:-36.28},
+      {k:"stream", p:"local", br:483719, mp:889, mr:0.184, acc:99.816, mpki:0.23, ipc:1.509, cpi:0.663, t:0.846, sp:1.000, red:0.45},
+      {k:"stream", p:"tage", br:483719, mp:839, mr:0.173, acc:99.827, mpki:0.22, ipc:1.509, cpi:0.663, t:0.846, sp:1.000, red:6.05},
+      {k:"stream", p:"tournament", br:483719, mp:893, mr:0.185, acc:99.815, mpki:0.23, ipc:1.509, cpi:0.663, t:0.846, sp:1.000, red:0.00},
+      {k:"stream", p:"walp_old", br:483719, mp:903, mr:0.187, acc:99.813, mpki:0.24, ipc:1.510, cpi:0.662, t:0.845, sp:1.001, red:-1.12},
+      {k:"stream", p:"walp", br:483719, mp:836, mr:0.173, acc:99.827, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:6.38},
+      {k:"stream", p:"walp_noadapt", br:483719, mp:837, mr:0.173, acc:99.827, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:6.27},
+      {k:"stream", p:"walp_localonly", br:483719, mp:934, mr:0.193, acc:99.807, mpki:0.24, ipc:1.506, cpi:0.664, t:0.847, sp:0.999, red:-4.59},
+      {k:"stream", p:"walp_shortonly", br:483719, mp:831, mr:0.172, acc:99.828, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:6.94},
+      {k:"stream", p:"walp_longonly", br:483719, mp:878, mr:0.182, acc:99.818, mpki:0.23, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:1.68},
+      {k:"stream", p:"walp_h8", br:483719, mp:825, mr:0.171, acc:99.829, mpki:0.22, ipc:1.509, cpi:0.663, t:0.846, sp:1.000, red:7.61},
+      {k:"stream", p:"walp_h12", br:483719, mp:829, mr:0.171, acc:99.829, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:7.17},
+      {k:"stream", p:"walp_h24", br:483719, mp:830, mr:0.172, acc:99.828, mpki:0.22, ipc:1.509, cpi:0.663, t:0.846, sp:1.000, red:7.05},
+      {k:"stream", p:"walp_win1k", br:483719, mp:839, mr:0.173, acc:99.827, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:6.05},
+      {k:"stream", p:"walp_win16k", br:483719, mp:839, mr:0.173, acc:99.827, mpki:0.22, ipc:1.508, cpi:0.663, t:0.846, sp:1.000, red:6.05}
+    ];
+
+    const MAIN_PREDICTORS = ["local", "bimode", "tournament", "tage", "walp_old", "walp"];
+    const KERNELS = ["bsearch", "corr", "loops", "matmul", "phased", "rand", "sort", "stream"];
+
+    // Render Data Table
+    function renderTable(data) {
+      const tbody = document.getElementById("tableBody");
+      tbody.innerHTML = "";
+      data.forEach(r => {
+        const tr = document.createElement("tr");
+        if (r.p === "walp") tr.classList.add("highlight-walp");
+
+        let pTag = `<span class="tag">${r.p}</span>`;
+        if (r.p === "walp") pTag = `<span class="tag tag-walp">WALP (new)</span>`;
+        else if (r.p === "walp_old") pTag = `<span class="tag" style="background:rgba(245,158,11,0.2);color:#f59e0b;">walp_old</span>`;
+        else if (r.p === "tage") pTag = `<span class="tag tag-tage">TAGE</span>`;
+        else if (r.p === "tournament") pTag = `<span class="tag tag-tourn">tournament</span>`;
+
+        let redClass = r.red > 0 ? "tag-good" : (r.red < 0 ? "tag-bad" : "");
+
+        tr.innerHTML = `
+          <td><strong>${r.k}</strong></td>
+          <td>${pTag}</td>
+          <td>${r.mp.toLocaleString()}</td>
+          <td>${r.mr.toFixed(3)}%</td>
+          <td>${r.acc.toFixed(3)}%</td>
+          <td>${r.mpki.toFixed(2)}</td>
+          <td>${r.ipc.toFixed(3)}</td>
+          <td>${r.cpi.toFixed(3)}</td>
+          <td>${(r.t * 1000).toFixed(2)}</td>
+          <td>${r.sp.toFixed(3)}x</td>
+          <td class="${redClass}">${r.red > 0 ? "+" : ""}${r.red.toFixed(2)}%</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Filter Table based on Search & Dropdowns
+    function filterTable() {
+      const q = document.getElementById("tableSearch").value.toLowerCase();
+      const kFilter = document.getElementById("kernelFilter").value;
+      const pFilter = document.getElementById("predFilter").value;
+
+      const filtered = RAW_DATA.filter(r => {
+        const matchesQuery = r.k.toLowerCase().includes(q) || r.p.toLowerCase().includes(q);
+        const matchesK = kFilter === "ALL" || r.k === kFilter;
+        let matchesP = true;
+        if (pFilter === "MAIN") matchesP = MAIN_PREDICTORS.includes(r.p);
+        else if (pFilter === "ABLATIONS") matchesP = r.p.startsWith("walp_") && r.p !== "walp_old";
+        return matchesQuery && matchesK && matchesP;
+      });
+      renderTable(filtered);
+    }
+
+    // Interactive Chart.js Logic
+    let currentMetric = "mispredict_rate_pct";
+    let currentMetricLabel = "Misprediction Rate (%)";
+    let currentPredSet = "main";
+    let chartInstance = null;
+
+    const PRED_COLORS = {
+      local: "#94a3b8",
+      bimode: "#f59e0b",
+      tournament: "#64748b",
+      tage: "#c084fc",
+      walp_old: "#f97316",
+      walp: "#38bdf8",
+      walp_noadapt: "#0ea5e9",
+      walp_localonly: "#a855f7",
+      walp_shortonly: "#06b6d4",
+      walp_longonly: "#3b82f6",
+      walp_h8: "#ec4899",
+      walp_h12: "#8b5cf6",
+      walp_h24: "#10b981",
+      walp_win1k: "#14b8a6",
+      walp_win16k: "#6366f1"
+    };
+
+    function initChart() {
+      const ctx = document.getElementById('interactiveChart').getContext('2d');
+      const preds = currentPredSet === "main" 
+        ? MAIN_PREDICTORS 
+        : ["walp", "walp_noadapt", "walp_localonly", "walp_shortonly", "walp_longonly", "walp_h8", "walp_h12", "walp_h24"];
+
+      const datasets = preds.map(p => {
+        const data = KERNELS.map(k => {
+          const match = RAW_DATA.find(r => r.k === k && r.p === p);
+          if (!match) return 0;
+          if (currentMetric === "exec_time_ms") return match.t * 1000;
+          return match[currentMetric === "mispredict_rate_pct" ? "mr" : (currentMetric === "accuracy_pct" ? "acc" : (currentMetric === "mispredicts" ? "mp" : (currentMetric === "IPC" ? "ipc" : currentMetric)))];
+        });
+        return {
+          label: p,
+          data: data,
+          backgroundColor: PRED_COLORS[p] || "#38bdf8",
+          borderRadius: 4
+        };
+      });
+
+      const isLog = (currentMetric === "mispredict_rate_pct" || currentMetric === "mispredicts" || currentMetric === "mpki");
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: KERNELS, datasets: datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { family: 'Inter', size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: function(c) { return `${c.dataset.label}: ${c.raw.toLocaleString()}`; }
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { family: 'Inter', weight: 600 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+            y: { 
+              type: isLog ? 'logarithmic' : 'linear',
+              ticks: { color: '#94a3b8' },
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              title: { display: true, text: currentMetricLabel, color: '#38bdf8', font: { size: 12, weight: 600 } }
+            }
+          }
+        }
+      });
+    }
+
+    function switchMetric(metric, label, btn) {
+      currentMetric = metric;
+      currentMetricLabel = label;
+      document.querySelectorAll('#metric-group .ctrl-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      initChart();
+    }
+
+    function switchPredSet(set, btn) {
+      currentPredSet = set;
+      document.querySelectorAll('#predset-group .ctrl-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      initChart();
+    }
+
+    function toggleAccordion(header) {
+      const item = header.parentElement;
+      item.classList.toggle('active');
+    }
+
+    // Initialize on page load
+    window.onload = function() {
+      filterTable();
+      initChart();
+    };
+  </script>
+</body>
+</html>

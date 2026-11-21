@@ -1,0 +1,18 @@
+
+
+class WALPBP(ConditionalPredictor):
+    type = "WALPBP"
+    cxx_class = "gem5::branch_prediction::WALPBP"
+    cxx_header = "cpu/pred/walp_bp.hh"
+
+    localHistBits = Param.Unsigned(10, "Local history length (bits)")
+    localTableSize = Param.Unsigned(1024, "Local history table entries (2^n)")
+    shortHistBits = Param.Unsigned(6, "Short global history length (bits)")
+    longHistBits = Param.Unsigned(16, "Long global history length (bits)")
+    globalTableSize = Param.Unsigned(8192, "Entries per global PHT (2^n)")
+    accTableSize = Param.Unsigned(2048, "Per-branch accuracy table entries (2^n)")
+    windowSize = Param.Unsigned(4096, "Phase window (committed conditional branches)")
+    lowMissPerMille = Param.Unsigned(20, "Low-misprediction threshold (per mille)")
+    highMissPerMille = Param.Unsigned(80, "High-misprediction threshold (per mille)")
+    useAdaptive = Param.Bool(True, "Enable workload-aware phase bias")
+    fixedComponent = Param.Int(-1, "Ablation: -1 selector, 0 local, 1 short, 2 long only")
